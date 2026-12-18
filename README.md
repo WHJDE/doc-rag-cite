@@ -9,6 +9,8 @@
 > 不配任何大模型也能用：自动降级为「抽取式回答」，只返回原文片段 + 引用编号，零成本、零幻觉。
 > 配置任何 OpenAI 兼容端点（DeepSeek、通义千问、智谱、Moonshot、vLLM、Ollama）即可升级成自然语言回答。
 
+> **English summary**: A document QA service for Chinese that cites its sources. Markdown-aware chunking, CJK bigram BM25 retrieval on SQLite, answers verified against `[n]` citations via any OpenAI-compatible LLM (extractive fallback with zero config), FastAPI API + single-page UI, 36 tests.
+
 ## 为什么是它
 
 企业知识库、客服 FAQ、内部制度问答这类外包需求里，客户最担心的不是“答不出来”，而是**“答错了还编得像真的”**。这个项目把“可验证”放在第一位：
@@ -19,6 +21,8 @@
 - **Markdown 感知分块**：先按 `#` 标题切章节再切段落，每块都带小节标题，长文档也能定位到具体条款。
 
 ## 界面
+
+![doc-rag-cite 界面：提问后回答带 [1] 引用，下方列出引用来源与相关度](docs/screenshot.png)
 
 启动后打开 `http://127.0.0.1:8000/`：左侧添加文档 / 管理文档库，右侧提问，回答中的引用编号可点击定位到下方原文卡片。
 

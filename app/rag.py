@@ -20,7 +20,9 @@ _CITE_RE = re.compile(r"\[(\d{1,2})\]")
 
 
 def _snippet(text: str, limit: int = 180) -> str:
-    flat = re.sub(r"\s+", " ", text).strip()
+    # 抽取式回答直接展示原文片段：去掉 Markdown 标题井号与多余空白，读起来更顺
+    cleaned = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
+    flat = re.sub(r"\s+", " ", cleaned).strip()
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
