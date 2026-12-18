@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>doc-rag-cite · 带引用的文档问答</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --panel: #ffffff; --border: #e3e7f0; --text: #1f2430; --muted: #6b7385;
+    --accent: #2f6fed; --accent-soft: #eaf1ff; --ok: #1f9d61; --warn: #b7791f; --warn-soft: #fff6e5;
+    --radius: 12px; --shadow: 0 1px 2px rgba(20, 30, 60, .05), 0 8px 24px rgba(20, 30, 60, .06);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.65 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { padding: 22px 28px 8px; max-width: 1180px; margin: 0 auto; display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { margin-left: auto; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  main { max-width: 1180px; margin: 0 auto; padding: 14px 28px 40px; display: grid; grid-template-columns: 340px 1fr; gap: 18px; }
+  @media (max-width: 880px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .pad { padding: 16px 18px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], textarea { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    font: inherit; color: var(--text); background: #fbfcff; outline: none; resize: vertical; }
+  input[type=text]:focus, textarea:focus { border-color: var(--accent); background: #fff; }
+  textarea { min-height: 96px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  button { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 7px 14px;
+    font: inherit; cursor: pointer; transition: .15s; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.06); color: #fff; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .file-hint { font-size: 12px; color: var(--muted); }
+  .docs { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow: auto; }
+  .doc { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: #fbfcff; }
+  .doc .meta { min-width: 0; flex: 1; }
+  .doc .t { font-weight: 600; font-size: 13px; word-break: break-all; }
+  .doc .s { color: var(--muted); font-size: 12px; }
+  .doc button { padding: 2px 8px; font-size: 12px; color: var(--muted); }
+  .doc button:hover { color: #d64545; border-color: #d64545; }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+  .ask textarea { min-height: 74px; }
+  .answer { white-space: pre-wrap; word-break: break-word; font-size: 14.5px; }
+  .answer .cite { display: inline-block; min-width: 20px; text-align: center; padding: 0 4px; margin: 0 1px; border-radius: 5px;
+    background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .cites { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .cite-item { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: #fbfcff; }
+  .cite-item.used { border-color: #b9cffa; background: #f5f9ff; }
+  .cite-item .idx { flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .cite-item .body { min-width: 0; }
+  .cite-item .title { font-weight: 600; font-size: 13px; }
+  .cite-item .snippet { color: #414b5e; font-size: 13px; word-break: break-word; }
+  .cite-item .score { color: var(--muted); font-size: 11.5px; }
+  .status { font-size: 12.5px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .status.err { color: #d64545; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>doc-rag-cite</h1>
+    <div class="sub">把文档变成可溯源的知识库：BM25 检索 + 回答里的每条依据都能点回原文</div>
+  </div>
+  <span id="modePill" class="pill">连接中…</span>
+</header>
+
+<main>
+  <section style="display:flex; flex-direction:column; gap:18px;">
+    <div class="card pad">
+      <h2>添加文档</h2>
+      <label for="docTitle">标题</label>
+      <input id="docTitle" type="text" placeholder="例如：员工差旅报销制度" />
+      <label for="docContent">正文（粘贴文字，或选择 .md / .txt 文件）</label>
+      <textarea id="docContent" placeholder="支持 Markdown / 纯文本；按段落自动切块并建索引"></textarea>
+      <div class="row">
+        <input id="docFile" type="file" accept=".md,.txt,.markdown,text/plain" class="file-hint" />
+      </div>
+      <div class="row">
+        <button id="btnAdd" class="primary">入库</button>
+        <span id="addStatus" class="status" style="margin-top:0"></span>
+      </div>
+    </div>
+
+    <div class="card pad">
+      <h2>文档库 <span id="docCount" class="sub"></span></h2>
+      <div id="docList" class="docs"><div class="empty">还没有文档</div></div>
+    </div>
+  </section>
+
+  <section class="card pad">
+    <h2>提问</h2>
+    <div class="ask">
+      <textarea id="question" placeholder="例如：出差住宿标准是多少？一线城市和普通城市有区别吗？"></textarea>
+      <div class="row">
+        <button id="btnAsk" class="primary">提问</button>
+        <label for="topK" style="margin:0 0 0 auto;">检索片段数</label>
+        <input id="topK" type="text" value="5" style="width:54px;text-align:center" />
+      </div>
+    </div>
+    <div id="askStatus" class="status"></div>
+    <div id="answerBox" class="hidden">
+      <h2 style="margin-top:18px;">回答</h2>
+      <div id="answer" class="answer"></div>
+      <h2 style="margin-top:18px;">引用来源（点击编号可跳转）</h2>
+      <div id="cites" class="cites"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var state = { docs: [], mode: "extractive-fallback" };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function setStatus(el, text, isErr) {
+    el.textContent = text || "";
+    el.className = "status" + (isErr ? " err" : "");
+  }
+
+  function api(path, opts) {
+    return fetch(path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var msg = (data && data.detail && (data.detail.message || data.detail)) || ("HTTP " + res.status);
+          throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+        }
+        return data;
+      });
+    });
+  }
+
+  function refreshHealth() {
+    api("/healthz").then(function (d) {
+      state.mode = d.llm;
+      var pill = $("#modePill");
+      if (d.llm === "configured") {
+        pill.textContent = "已接入大模型 · " + d.docs + " 篇文档 / " + d.chunks + " 个片段";
+        pill.className = "pill";
+      } else {
+        pill.textContent = "抽取式模式（未配置 LLM）· " + d.docs + " 篇文档 / " + d.chunks + " 个片段";
+        pill.className = "pill warn";
+      }
+    }).catch(function () { $("#modePill").textContent = "服务不可用"; });
+  }
+
+  function renderDocs() {
+    var box = $("#docList");
+    $("#docCount").textContent = state.docs.length ? "（" + state.docs.length + " 篇）" : "";
+    if (!state.docs.length) {
+      box.innerHTML = '<div class="empty">还没有文档</div>';
+      return;
+    }
+    box.innerHTML = state.docs.map(function (d) {
+      return '<div class="doc"><div class="meta"><div class="t">' + esc(d.title) + '</div>' +
+        '<div class="s">' + d.n_chunks + ' 个片段 · ' + d.n_chars + ' 字' + (d.source ? " · " + esc(d.source) : "") + '</div></div>' +
+        '<button data-del="' + d.id + '" title="删除">删除</button></div>';
+    }).join("");
+  }
+
+  function loadDocs() {
+    return api("/v1/docs").then(function (d) {
+      state.docs = d.items || [];
+      renderDocs();
+      refreshHealth();
+    });
+  }
+
+  function addDoc() {
+    var title = $("#docTitle").value.trim();
+    var content = $("#docContent").value.trim();
+    if (!title) { setStatus($("#addStatus"), "请填写标题", true); return; }
+    if (!content) { setStatus($("#addStatus"), "请粘贴正文或选择文件", true); return; }
+    var btn = $("#btnAdd");
+    btn.disabled = true;
+    setStatus($("#addStatus"), "入库中…");
+    api("/v1/docs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title, content: content, source: "web" })
+    }).then(function (r) {
+      var msg = r.dedup ? "内容未变化，已跳过" : (r.replaced ? "已替换旧版本，" : "已入库，") + r.n_chunks + " 个片段";
+      setStatus($("#addStatus"), msg);
+      $("#docTitle").value = "";
+      $("#docContent").value = "";
+      $("#docFile").value = "";
+      return loadDocs();
+    }).catch(function (e) {
+      setStatus($("#addStatus"), "入库失败：" + e.message, true);
+    }).finally(function () { btn.disabled = false; });
+  }
+
+  function deleteDoc(id) {
+    api("/v1/docs/" + id, { method: "DELETE" }).then(loadDocs).catch(function (e) {
+      setStatus($("#addStatus"), "删除失败：" + e.message, true);
+    });
+  }
+
+  function renderAnswer(result) {
+    var html = esc(result.answer).replace(/\[(\d{1,2})\]/g, function (m, n) {
+      return '<span class="cite" data-cite="' + n + '">' + n + "</span>";
+    });
+    $("#answer").innerHTML = html;
+    var cites = result.citations || [];
+    $("#cites").innerHTML = cites.length ? cites.map(function (c) {
+      return '<div class="cite-item' + (c.cited ? " used" : "") + '" id="cite-' + c.index + '">' +
+        '<div class="idx">' + c.index + '</div><div class="body">' +
+        '<div class="title">' + esc(c.title) + '</div>' +
+        '<div class="snippet">' + esc(c.snippet) + '</div>' +
+        '<div class="score">相关度 ' + c.score + (c.cited ? " · 回答已引用" : "") + '</div></div></div>';
+    }).join("") : '<div class="empty">没有可用引用</div>';
+    $("#answerBox").classList.remove("hidden");
+  }
+
+  function ask() {
+    var q = $("#question").value.trim();
+    if (!q) { setStatus($("#askStatus"), "请输入问题", true); return; }
+    var topK = parseInt($("#topK").value, 10) || 5;
+    var btn = $("#btnAsk");
+    btn.disabled = true;
+    setStatus($("#askStatus"), "检索并生成中…");
+    api("/v1/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q, top_k: topK })
+    }).then(function (r) {
+      var note = r.mode === "llm" ? "大模型回答" : (r.mode === "no-hit" ? "未命中任何资料" : "抽取式回答（配置 RAG_LLM_BASE_URL 后可生成自然语言回答）");
+      if (r.fallback_reason) note += " · 大模型调用失败已降级：" + r.fallback_reason.slice(0, 80);
+      setStatus($("#askStatus"), note);
+      renderAnswer(r);
+    }).catch(function (e) {
+      setStatus($("#askStatus"), "提问失败：" + e.message, true);
+    }).finally(function () { btn.disabled = false; });
+  }
+
+  $("#btnAdd").addEventListener("click", addDoc);
+  $("#btnAsk").addEventListener("click", ask);
+  $("#question").addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") ask();
+  });
+  $("#docFile").addEventListener("change", function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      $("#docContent").value = String(reader.result || "");
+      if (!$("#docTitle").value.trim()) $("#docTitle").value = f.name.replace(/\.[^.]+$/, "");
+    };
+    reader.readAsText(f, "utf-8");
+  });
+  $("#docList").addEventListener("click", function (e) {
+    var id = e.target && e.target.getAttribute && e.target.getAttribute("data-del");
+    if (id) deleteDoc(id);
+  });
+  $("#cites").addEventListener("click", function (e) {
+    var el = e.target.closest(".cite-item");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("#answer").addEventListener("click", function (e) {
+    var n = e.target && e.target.getAttribute && e.target.getAttribute("data-cite");
+    if (!n) return;
+    var el = document.getElementById("cite-" + n);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.style.transition = "box-shadow .3s";
+      el.style.boxShadow = "0 0 0 3px rgba(47,111,237,.28)";
+      setTimeout(function () { el.style.boxShadow = ""; }, 900);
+    }
+  });
+
+  loadDocs().catch(function () { renderDocs(); });
+})();
+</script>
+</body>
+</html>
